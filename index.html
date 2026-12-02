@@ -287,12 +287,12 @@ const DEF_ST = { color: 'kr', hide: false, cur: 'krw', theme: 'auto', big: false
 const S = {
   sess: null, demo: false, lots: [], st: { ...DEF_ST }, v: 0,
   q: {}, fx: 1350, hist: {}, fxh: null, news: [], qAt: 0, hAt: 0, nAt: 0,
-  page: 'home', period: '1M', mode: 'pl', sort: 'val', mkf: 'all', newsF: 'all',
+  page: 'home', period: '1M', mode: 'per', hper: 'all', sort: 'val', mkf: 'all', newsF: 'all',
   calc: null, offline: !navigator.onLine, apiErr: '', dirty: false, saving: false, loading: true, hover: false
 };
 const PERIODS = { '1W': 7, '1M': 30, '3M': 91, '1Y': 365, 'ALL': 0 };
 const PLBL = { '1W': '1주', '1M': '1개월', '3M': '3개월', '1Y': '1년', 'ALL': '전체' };
-const MLBL = { pl: '수익금', pct: '수익률', val: '평가금액' };
+const MLBL = { per: '기간수익', pl: '누적수익', pct: '수익률', val: '평가금액' };
 
 /* ---------- 표시 형식 ---------- */
 const hid = s => S.st.hide ? '•••••' : s;
@@ -496,6 +496,59 @@ function buildSeries(days) {
     pts.push({ d, val, cost, real, buy, pl: val - cost + real, pct: buy > 0 ? (val - cost + real) / buy * 100 : null, est });
   }
   return { pts, state: 'ok', partial: need.length > 0 };
+}
+
+/* 기간 수익: 기간 시작 시점 가격을 기준으로 한 손익. 매수일을 모르는 종목은 기간 시작부터 가지고 있었다고 가정 */
+function periodCore(days) {
+  const todayI = toInt(kstDate());
+  const lots = S.lots.map(l => l.d ? l : { ...l, d: '1900-01-01', _unk: true });
+  const g = buildLedger(lots);
+  const dated = S.lots.filter(l => l.d).map(l => l.d).sort();
+  const Sd = days ? addDays(kstDate(), -days) : (dated[0] && dated[0] > addDays(kstDate(), -1825) ? dated[0] : addDays(kstDate(), -365));
+  const SI = toInt(Sd);
+  const set = new Set([SI, todayI]);
+  const per = new Map(); let partial = false, anyUnk = false;
+  for (const t of g.values()) {
+    const h = S.hist[t.key], q = S.q[t.key];
+    if (!h && !q) { partial = true; continue; }
+    if (!h) partial = true;
+    if (h) for (const d of h.d) if (d >= SI && d <= todayI) set.add(d);
+    per.set(t.key, { t, h, q });
+  }
+  const dates = [...set].sort((a, b) => a - b);
+  const priceAt = (o, d) => { if (d === todayI && o.q) return o.q.p; if (o.h) { const k = lastLE(o.h.d, d); return o.h.c[k >= 0 ? k : 0]; } return o.q ? o.q.p : null; };
+  for (const o of per.values()) {
+    const t = o.t;
+    o.flows = t.lots.filter(l => l._d > Sd && l.t !== 'x').map(l => { const amt = (l.q * l.p + (l.t === 's' ? -(l.fee || 0) : (l.fee || 0))) * l._fx; return { d: toInt(l._d), cash: l.t === 's' ? -amt : amt, buy: l.t === 's' ? 0 : amt }; }).sort((a, b) => a.d - b.d);
+    o.val = []; o.cash = []; o.buy = [];
+    for (const d of dates) {
+      const i = lastLE(t.cpd, d), px = priceAt(o, d);
+      const fx = t.mk === 'US' ? (d === todayI ? S.fx : fxAt(d)) : 1;
+      o.val.push(i < 0 || px == null ? 0 : t.cp[i].qty * t.mult[i] * px * fx);
+      let cs = 0, by = 0; for (const f of o.flows) { if (f.d <= d) { cs += f.cash; by += f.buy; } else break; }
+      o.cash.push(cs); o.buy.push(by);
+    }
+    const i0 = lastLE(t.cpd, SI); if (i0 >= 0 && t.cp[i0].qty > 0 && t.lots.some(l => l._unk)) anyUnk = true;
+  }
+  return { dates, per, Sd, SI, partial, anyUnk, todayI };
+}
+function buildPeriodSeries(days) {
+  if (!S.lots.length) return { pts: [], state: 'none' };
+  const pc = periodCore(days);
+  if (!pc.per.size) return { pts: [], state: 'loading' };
+  if (![...pc.per.values()].some(o => o.h)) return { pts: [], state: 'loading' };
+  const pts = pc.dates.map((d, k) => {
+    let val = 0, cash = 0, buy = 0, v0 = 0;
+    for (const o of pc.per.values()) { val += o.val[k]; cash += o.cash[k]; buy += o.buy[k]; v0 += o.val[0]; }
+    const pl = val - v0 - cash, base = v0 + buy;
+    return { d, val, pl, pct: base > 0 ? pl / base * 100 : null, est: pc.anyUnk };
+  });
+  return { pts, state: 'ok', partial: pc.partial, anyUnk: pc.anyUnk, Sd: pc.Sd };
+}
+function periodByKey(days) {
+  const pc = periodCore(days), out = {}, n = pc.dates.length - 1;
+  for (const [k, o] of pc.per) { const v0 = o.val[0], pl = o.val[n] - v0 - o.cash[n], base = v0 + o.buy[n]; out[k] = { pl, pct: base > 0 ? pl / base * 100 : null }; }
+  return out;
 }
 
 /* =====================================================================
@@ -702,17 +755,17 @@ const DISC = {
 let chartPts = [];
 function drawHomeChart() {
   const box = $('#chBox'); if (!box) return;
-  const ser = buildSeries(PERIODS[S.period]);
-  const pts = chartPts = ser.pts, mode = S.mode;
-  const get = p => mode === 'pl' ? p.pl : mode === 'pct' ? (p.pct ?? 0) : p.val;
-  const fmt = v => mode === 'pct' ? fmtPct(v) : fmtK(v, { sign: mode === 'pl' });
+  const mode = S.mode, ser = mode === 'per' ? buildPeriodSeries(PERIODS[S.period]) : buildSeries(PERIODS[S.period]);
+  const pts = chartPts = ser.pts;
+  const get = p => mode === 'pl' || mode === 'per' ? p.pl : mode === 'pct' ? (p.pct ?? 0) : p.val;
+  const fmt = v => mode === 'pct' ? fmtPct(v) : fmtK(v, { sign: mode === 'pl' || mode === 'per' });
   const vEl = $('#chVal'), sEl = $('#chSub'), note = $('#chNote');
   if (ser.state === 'loading' || (ser.state === 'ok' && pts.length === 0)) { box.innerHTML = '<div class="sk" style="height:100%"></div>'; vEl.innerHTML = '&nbsp;'; sEl.innerHTML = '불러오는 중…'; return; }
   if (pts.length < 2) {
     const p = pts[0];
     vEl.innerHTML = p ? `<span class="${mode === 'val' ? '' : clsOf(get(p), .0001)}">${fmt(get(p))}</span>` : '';
     sEl.textContent = '';
-    box.innerHTML = '<div class="chart-empty">오늘부터 수익 변화가 쌓이기 시작해요.<br>매수일을 입력하면 과거 수익도 볼 수 있어요.</div>'; note.innerHTML = ''; return;
+    box.innerHTML = '<div class="chart-empty">그래프를 그릴 자료가 아직 부족해요.<br>잠시 뒤 다시 확인해 주세요.</div>'; note.innerHTML = ''; return;
   }
   const firstV = get(pts[0]), lastV = get(pts[pts.length - 1]);
   const showHead = i => {
@@ -721,13 +774,14 @@ function drawHomeChart() {
     vEl.innerHTML = `<span class="${c}">${fmt(v)}</span>`;
     if (i == null) {
       const ch = lastV - firstV;
+      if (mode === 'per') sEl.innerHTML = `${PLBL[S.period]} 동안 번 돈 · 수익률 <span class="${clsOf(p.pct, .004)}">${fmtPct(p.pct)}</span>`; else
       sEl.innerHTML = mode === 'pct' ? `이 기간 ${PLBL[S.period]} 동안 <span class="${clsOf(ch, .004)}">${fmtPct(ch)}p</span>` : `${PLBL[S.period]} 동안 <span class="${clsOf(ch)}">${fmtK(ch, { sign: true })}</span>`;
-    } else sEl.innerHTML = `${ymdLabel(p.d)}${p.est ? ' · <span class="estchip">추정</span>' : ''}`;
+    } else sEl.innerHTML = `${ymdLabel(p.d)}${mode === 'per' ? ' · ' + fmtPct(p.pct) : ''}${p.est ? ' · <span class="estchip">' + (mode === 'per' ? '가정' : '추정') + '</span>' : ''}`;
   };
   lineChart(box, pts, { get, zero: mode !== 'val', color: mode === 'val' ? 'var(--val)' : null, axis: v => mode === 'pct' ? nf2.format(v) + '%' : compactK(v), onHover: showHead, label: '내 ' + MLBL[mode] + ' 변화 그래프' });
   showHead(null);
   const hasEst = pts.some(p => p.est);
-  note.innerHTML = (hasEst ? '<span class="estchip">추정 포함</span> 점선은 등록한 매수가·시세로 계산한 추정 구간이에요.' : '') + (ser.partial ? ' 일부 종목 시세를 아직 못 가져왔어요.' : '');
+  note.innerHTML = (mode === 'per' ? (ser.anyUnk ? '<span class="estchip">가정 포함</span> 매수 시점을 모르는 종목은 기간 시작부터 가지고 있었다고 보고 계산했어요.' : '기간 시작 시점 가격 기준으로 계산한 손익이에요.') : (hasEst ? '<span class="estchip">추정 포함</span> 점선은 등록한 매수가·시세로 계산한 추정 구간이에요.' : '')) + (ser.partial ? ' 일부 종목 시세를 아직 못 가져왔어요.' : '');
 }
 function compactK(v) {
   const a = Math.abs(v), s = v < 0 ? '−' : '';
@@ -737,9 +791,9 @@ function compactK(v) {
 }
 
 /* ----- 보유종목 ----- */
-function holdRow(r) {
-  const cur = S.st.cur === 'native' && r.mk === 'US';
-  const un = cur ? r.unL : r.unK, pct = cur ? r.unLPct : r.unPct;
+function holdRow(r, pv) {
+  const cur = !pv && S.st.cur === 'native' && r.mk === 'US';
+  const un = pv ? pv.pl : (cur ? r.unL : r.unK), pct = pv ? pv.pct : (cur ? r.unLPct : r.unPct);
   const c = clsOf(un, cur ? .004 : .5), chg = r.chg;
   return `<div class="row" data-act="detail" data-key="${esc(r.key)}">${avHtml(r)}
     <div class="r-main"><div class="r-name">${esc(r.nm)}<span class="q">${hid(fmtQ(r.qty))}</span></div>
@@ -749,21 +803,24 @@ function holdRow(r) {
 }
 function viewHold() {
   const P = S.calc || computePortfolio();
+  const hp = S.hper !== 'all' ? periodByKey(PERIODS[S.hper]) : null;
   if (!S.lots.length) return `<div class="card empty"><h4>아직 등록한 종목이 없어요</h4><div>보유 종목을 추가해 보세요.</div><button class="btn" data-act="add">종목 추가하기</button></div>`;
   let rows = P.rows.filter(r => !r.closed);
   const kr = rows.filter(r => r.mk === 'KR').reduce((a, r) => a + r.valK, 0), us = rows.filter(r => r.mk === 'US').reduce((a, r) => a + r.valK, 0), tot = kr + us || 1;
   const krPl = rows.filter(r => r.mk === 'KR').reduce((a, r) => a + r.unK, 0), usPl = rows.filter(r => r.mk === 'US').reduce((a, r) => a + r.unK, 0);
   if (S.mkf !== 'all') rows = rows.filter(r => r.mk === S.mkf);
-  const sorters = { val: (a, b) => b.valK - a.valK, pct: (a, b) => (b.unPct ?? -1e9) - (a.unPct ?? -1e9), pl: (a, b) => b.unK - a.unK, day: (a, b) => (b.chg ?? -1e9) - (a.chg ?? -1e9) };
+  const pv = r => hp ? (hp[r.key] || { pl: 0, pct: null }) : { pl: r.unK, pct: r.unPct };
+  const sorters = { val: (a, b) => b.valK - a.valK, pct: (a, b) => (pv(b).pct ?? -1e9) - (pv(a).pct ?? -1e9), pl: (a, b) => pv(b).pl - pv(a).pl, day: (a, b) => (b.chg ?? -1e9) - (a.chg ?? -1e9) };
   rows.sort(sorters[S.sort]);
   const closed = P.rows.filter(r => r.closed);
   const bar = `<section class="card"><h3>시장별 비중</h3><div class="mbar"><i style="width:${kr / tot * 100}%;background:#5b6cff"></i><i style="width:${us / tot * 100}%;background:#12b886"></i></div>
     <div class="legend"><div><span class="dot" style="background:#5b6cff"></span>한국 <b class="num">${fmtK(kr)}</b> <span class="flat">${nf0.format(kr / tot * 100)}%</span><br><span class="num ${clsOf(krPl)}" style="font-size:12.5px">${plHtml(krPl)}</span></div>
     <div style="text-align:right"><span class="dot" style="background:#12b886"></span>미국 <b class="num">${fmtK(us)}</b> <span class="flat">${nf0.format(us / tot * 100)}%</span><br><span class="num" style="font-size:12.5px">${plHtml(usPl)}</span></div></div></section>`;
   const chips = `<div class="chipbar">${[['all', '전체'], ['KR', '한국'], ['US', '미국']].map(([k, l]) => `<button class="pill ${S.mkf === k ? 'on' : ''}" data-act="mkf" data-v="${k}">${l}</button>`).join('')}<span style="width:8px;flex:none"></span>${[['val', '평가금액순'], ['pct', '수익률순'], ['pl', '수익금순'], ['day', '오늘 등락순']].map(([k, l]) => `<button class="pill ${S.sort === k ? 'on' : ''}" data-act="sort" data-v="${k}">${l}</button>`).join('')}</div>`;
-  const list = `<section class="card">${rows.length ? rows.map(holdRow).join('') : '<div class="empty" style="padding:14px">해당하는 종목이 없어요</div>'}</section>`;
+  const pchips = `<div class="chipbar" style="padding-top:0"><span class="flat" style="align-self:center;font-size:12.5px;flex:none">수익 기준</span>${[['all', '지금까지'], ['1W', '1주'], ['1M', '1개월'], ['3M', '3개월'], ['1Y', '1년']].map(([k, l]) => `<button class="pill ${S.hper === k ? 'on' : ''}" data-act="hper" data-v="${k}">${l}</button>`).join('')}</div>${hp ? `<div class="hint" style="margin:-4px 2px 10px">${PLBL[S.hper]} 동안 번 돈이에요. 지금 가진 수량 기준이고, 매수 시점을 모르는 종목은 기간 시작부터 가지고 있었다고 가정해요.</div>` : ''}`;
+  const list = `<section class="card">${rows.length ? rows.map(r => holdRow(r, hp ? pv(r) : null)).join('') : '<div class="empty" style="padding:14px">해당하는 종목이 없어요</div>'}</section>`;
   const cl = closed.length ? `<section class="card"><h3>다 팔았어요</h3>${closed.map(r => `<div class="row" data-act="detail" data-key="${esc(r.key)}">${avHtml(r)}<div class="r-main"><div class="r-name">${esc(r.nm)}</div><div class="r-sub">전량 매도</div></div><div class="r-right"><div class="r-sub">팔아서 번 돈</div><div class="r-pl num">${plHtml(r.rK)}</div></div></div>`).join('')}</section>` : '';
-  return bar + chips + list + cl + `<p class="disc">${DISC.calc}</p>`;
+  return bar + pchips + chips + list + cl + `<p class="disc">${DISC.calc}</p>`;
 }
 
 /* ----- 뉴스 ----- */
@@ -809,6 +866,7 @@ function viewMy() {
     <details class="acc"><summary>서비스 이용 안내 ${ic('chev')}</summary><p>${DISC.svc}</p></details>
     <details class="acc"><summary>시세·뉴스 안내 ${ic('chev')}</summary><p>${DISC.quote}</p></details>
     <details class="acc"><summary>손익 계산 안내 ${ic('chev')}</summary><p>${DISC.calc}<br><br>매도 원가는 이동평균법으로 계산해요. 이 앱의 투자관리 기준이며 세법상 취득원가와는 달라요. 미국 주식은 사고 판 날의 환율로 원화 손익을 계산해요. 오늘 번 돈은 환율 변동을 빼고 주가 변동만 계산해요.</p></details>
+    <details class="acc"><summary>기간 수익 안내 ${ic('chev')}</summary><p>기간 수익은 선택한 기간의 시작 시점 가격을 기준으로, 지금 가진 수량이 그 기간 동안 얼마나 올랐는지를 계산해요. 기간 중에 사고판 내역은 그 날짜와 가격으로 반영해요. 매수일을 모르고 등록한 종목은 기간 시작부터 가지고 있었다고 가정해요. 실제 매수 시점과 다르면 실제 수익과 차이가 날 수 있어요.</p></details>
     <details class="acc"><summary>과거 수익 추정 안내 ${ic('chev')}</summary><p>${DISC.est}</p></details>
     <details class="acc"><summary>누적 수익률 안내 ${ic('chev')}</summary><p>${DISC.ret}</p></details>
     <details class="acc"><summary>개인정보·보안 안내 ${ic('chev')}</summary><p>비밀번호는 내 기기에서 암호화된 키로 바꿔 보내고, 서버에는 한 번 더 가려서 저장돼요. 투자내역은 내 계정에만 연결돼 저장돼요. 다만 일반 서버 인증과 같은 수준의 재전송 방지까지는 보장하지 못하니, 가족·지인용 비상업 앱이라는 점을 알고 써 주세요.</p></details></section>
@@ -1412,6 +1470,7 @@ document.addEventListener('click', e => {
     case 'mode': S.mode = v; render(); break;
     case 'period': S.period = v; render(); break;
     case 'mkf': S.mkf = v; render(); break;
+    case 'hper': S.hper = v; render(); break;
     case 'sort': S.sort = v; render(); break;
     case 'newsf': S.newsF = v; render(); break;
     case 'detail': openDetail(el.dataset.key); break;
