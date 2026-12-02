@@ -190,6 +190,25 @@ main{padding:0 16px calc(150px + env(safe-area-inset-bottom));max-width:720px;ma
 details.adv{margin-top:14px}details.adv summary{color:var(--ink2);font-size:14px;cursor:pointer;padding:8px 0}
 .xrow{display:flex;gap:10px}.xrow>*{flex:1}
 
+.opt{display:flex;align-items:center;gap:14px;width:100%;text-align:left;background:var(--fill);border-radius:16px;padding:14px 16px;margin:0 0 10px;min-height:68px}
+.opt:active{background:var(--fill2)}
+.opt .oi{width:44px;height:44px;border-radius:14px;background:var(--card);display:grid;place-items:center;flex:none}
+.opt b{display:block;font-size:15.5px}.opt small{display:block;color:var(--ink2);font-size:12.5px;margin-top:1px}
+.opt.hl{background:linear-gradient(135deg,rgba(91,108,255,.14),rgba(18,184,134,.14))}
+.imrow{border:1px solid var(--line);border-radius:16px;padding:12px;margin:0 0 10px}
+.imrow.off{opacity:.55}
+.imrow .h{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.imrow .h input[type=checkbox]{width:22px;height:22px;accent-color:var(--ink);flex:none}
+.imrow select,.imrow .mini{width:100%;height:44px;border-radius:12px;border:1.5px solid transparent;background:var(--fill);padding:0 12px;font-size:14.5px;color:var(--ink)}
+.imrow .g{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.imrow .g label{font-size:11.5px;color:var(--mute);display:block;margin:0 0 3px}
+.imrow .orig{font-size:12px;color:var(--mute);margin:0 0 6px}
+.tagx{font-size:11.5px;font-weight:700;border-radius:6px;padding:1px 7px;background:var(--fill);color:var(--ink2)}
+.tagx.ok{background:rgba(12,166,120,.15);color:#0a9f73}.tagx.warn{background:rgba(245,159,0,.18);color:#b87400}.tagx.bad{background:rgba(240,68,82,.14);color:var(--up)}
+.imfoot{position:sticky;bottom:-24px;background:linear-gradient(transparent,var(--card) 22%);padding:16px 0 4px;margin-top:6px}
+.spinner{width:34px;height:34px;border-radius:50%;border:3.5px solid var(--fill2);border-top-color:var(--ink);animation:spin 1s linear infinite;margin:0 auto 14px}
+textarea.paste{width:100%;height:150px;border-radius:14px;border:1.5px solid transparent;background:var(--fill);padding:12px 14px;font-size:14px;resize:vertical;color:var(--ink);font-family:inherit}
+textarea.paste:focus{outline:none;border-color:var(--ink);background:var(--card)}
 @media(min-width:960px){
   body{font-size:15.5px}
   .tabs{display:none}
@@ -647,7 +666,7 @@ function afterRender() { if (S.page === 'home') drawHomeChart(); }
 function viewHome() {
   const P = S.calc || computePortfolio(), T = P.T, held = P.rows.filter(r => !r.closed);
   if (!S.lots.length) {
-    return `<div class="card empty"><h4>아직 등록한 종목이 없어요</h4><div>가지고 있는 주식을 등록하면<br>번 돈과 수익 변화, 관련 뉴스를 한눈에 볼 수 있어요.</div><button class="btn" data-act="add">첫 종목 추가하기</button></div><p class="disc">${DISC.svc}</p>`;
+    return `<div class="card empty"><h4>아직 등록한 종목이 없어요</h4><div>가지고 있는 주식을 등록하면<br>번 돈과 수익 변화, 관련 뉴스를 한눈에 볼 수 있어요.</div><button class="btn" data-act="add">첫 종목 추가하기</button><button class="btn sec" data-act="import">엑셀·사진으로 한 번에 가져오기</button></div><p class="disc">${DISC.svc}</p>`;
   }
   const c = clsOf(T.total), dc = clsOf(T.day), big = S.st.big;
   const updated = S.qAt ? hhmm(S.qAt) + ' 기준' : '불러오는 중';
@@ -780,6 +799,7 @@ function viewMy() {
     ${toggleRow('금액 숨기기', '화면에서 금액을 가려요 (수익률은 그대로 보여요)', 'hide')}
     ${toggleRow('큰 금액 줄여서 보기', '예: 1.23억원, 3,250만원', 'big')}</section>
   <section class="card"><h3>내 투자내역</h3>
+    <div class="set-row"><div><div class="t">엑셀·사진으로 가져오기</div><div class="d">증권사 파일이나 앱 캡처로 한 번에 등록해요</div></div><button class="btn sm" data-act="import">가져오기</button></div>
     <div class="set-row"><div><div class="t">내 투자내역 다운로드</div><div class="d">사고판 내역 ${S.lots.length}건을 파일로 저장해요</div></div><span style="display:flex;gap:6px"><button class="btn sm sec" data-act="exportx">엑셀</button><button class="btn sm sec" data-act="exportc">CSV</button></span></div>
     <div class="set-row"><div><div class="t">홈 화면에 추가</div><div class="d" id="pwaHint">아이폰: 사파리 공유 버튼 ▸ 홈 화면에 추가<br>안드로이드: 크롬 메뉴 ▸ 앱 설치</div></div><button class="btn sm sec" data-act="install" id="instBtn" hidden>설치</button></div></section>
   ${S.demo ? '' : `<section class="card"><h3>계정</h3>
@@ -823,7 +843,7 @@ function toast(msg, action) {
 /* ----- 종목 검색 → 거래 입력 ----- */
 function openAdd(preset) {
   const rec = [...new Map(S.lots.map(l => [l.mk + ':' + l.rc, l])).values()];
-  const body = Sheet.open('종목 추가', `<div class="inp-wrap"><input class="inp" id="q" placeholder="종목 이름이나 코드 (예: 삼성전자, 애플, AAPL)" autocomplete="off" enterkeyhint="search"></div>
+  const body = Sheet.open('종목 추가', `<button class="opt hl" data-imp="1"><span class="oi">${icoSvg('M12 4v11 M7 10l5 5 5-5 M5 20h14')}</span><span><b>엑셀·사진으로 한 번에 가져오기</b><small>증권사 파일이나 앱 화면 캡처를 올리면 자동으로 등록돼요</small></span></button><div class="inp-wrap"><input class="inp" id="q" placeholder="종목 이름이나 코드 (예: 삼성전자, 애플, AAPL)" autocomplete="off" enterkeyhint="search"></div>
     <div id="res" style="margin-top:8px">${rec.length ? '<div class="hint" style="margin:10px 0 2px">내 종목에 이어서 추가</div>' + rec.map(l => resRow({ mk: l.mk, rc: l.rc, tk: tkOf(l.rc), nm: l.nm, ex: l.ex, y: l.y })).join('') : '<div class="hint" style="margin-top:14px">한국 주식과 미국 주식을 모두 검색할 수 있어요. 한글 이름도 괜찮아요.</div>'}</div>`);
   const inp = $('#q', body); setTimeout(() => inp.focus(), 80);
   let t = null, seq = 0;
@@ -837,6 +857,7 @@ function openAdd(preset) {
     }, 280);
   });
   body.addEventListener('click', e => {
+    if (e.target.closest('[data-imp]')) return openImport();
     const r = e.target.closest('[data-pick]'); if (!r) return;
     const st = JSON.parse(decodeURIComponent(r.dataset.pick)); openTrade({ stock: st });
   });
@@ -981,6 +1002,284 @@ function openDetail(key) {
 /* =====================================================================
    다운로드
    ===================================================================== */
+
+/* =====================================================================
+   가져오기: 엑셀·CSV 파일 / 증권앱 사진 / 붙여넣기 → 종목 자동 연결 → 확인 후 반영
+   ===================================================================== */
+const normH = s => String(s ?? '').replace(/[\s\u00a0]/g, '').toLowerCase();
+const HDR = {
+  name: ['종목명', '종목', '상품명', '종목이름', '종목(코드)', 'name', 'security', 'stock', '자산명'],
+  code: ['종목코드', '코드', '단축코드', '티커', 'ticker', 'symbol', '심볼', '종목번호'],
+  qty: ['보유수량', '잔고수량', '보유량', '수량', '체결수량', '매수수량', '잔고', '보유', 'quantity', 'qty', 'shares'],
+  price: ['평균단가', '매입단가', '평균매입가', '매수평균가', '평단가', '평단', '평균매수가', '매입가', '평균가', '체결단가', '체결가', '단가', 'avgprice', 'averagecost', 'cost', 'price'],
+  date: ['거래일', '체결일', '매수일', '일자', '날짜', '거래일자', '주문일', '체결일자', 'date', 'tradedate'],
+  kind: ['거래구분', '매매구분', '구분', '매매', '유형', '종류', 'type', 'side'],
+  cur: ['통화', '통화구분', 'currency']
+};
+const BAD_H = { qty: ['가능', '미체결', '주문', '금액'], price: ['현재', '평가', '손익', '수익', '금액', '합계'], name: ['코드'], date: ['만기', '결제'] };
+function headerKey(cell) {
+  const c = normH(cell); if (!c) return null;
+  for (const k in HDR) if (HDR[k].some(h => c === normH(h))) return [k, 2];
+  for (const k in HDR) if (HDR[k].some(h => h.length >= 2 && c.includes(normH(h))) && !(BAD_H[k] || []).some(b => c.includes(b))) return [k, 1];
+  return null;
+}
+function findHeader(rows) {
+  for (let i = 0; i < Math.min(rows.length, 25); i++) {
+    const cols = {}, score = {};
+    rows[i].forEach((cell, j) => { const m = headerKey(cell); if (m && (!(m[0] in cols) || m[1] > score[m[0]])) { cols[m[0]] = j; score[m[0]] = m[1]; } });
+    if (('name' in cols || 'code' in cols) && ('qty' in cols || 'price' in cols)) return { row: i, cols };
+  }
+  return null;
+}
+const numOf = v => { if (v == null || v === '') return NaN; const s = String(v).trim(); const neg = /^\(.*\)$/.test(s); const n = parseFloat(s.replace(/[^0-9.\-]/g, '')); return neg ? -Math.abs(n) : n; };
+function dateOf(v) {
+  if (v == null || v === '') return '';
+  let s = String(v).trim();
+  if (/^\d{5}(\.\d+)?$/.test(s) && +s > 20000 && +s < 80000) { return new Date(Math.round((+s - 25569) * 864e5)).toISOString().slice(0, 10); }
+  let m = s.match(/(\d{4})\D?(\d{1,2})\D?(\d{1,2})/);
+  if (!m) { const m2 = s.match(/^(\d{2})[.\/-](\d{1,2})[.\/-](\d{1,2})/); if (m2) m = ['', '20' + m2[1], m2[2], m2[3]]; }
+  if (!m) return '';
+  const d = m[1] + '-' + String(m[2]).padStart(2, '0') + '-' + String(m[3]).padStart(2, '0');
+  return /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(d) && d <= kstDate() ? d : '';
+}
+function kindOf(v) { const s = normH(v); if (/매수|구매|buy|입고|신규매수/.test(s)) return 'b'; if (/매도|sell|출고/.test(s)) return 's'; return null; }
+const SKIP_NAME = /합계|총계|소계|총자산|예수금|현금|원화|외화|total|^계$/i;
+/* 표(2차원 배열) → 가져올 항목 */
+function tableToItems(rows, forced) {
+  const hd = forced ? { row: forced.row ?? 0, cols: forced.cols } : findHeader(rows);
+  let cols, start;
+  if (hd) { cols = hd.cols; start = hd.row + 1; }
+  else { // 헤더가 없으면 내용으로 추측: 글자 열 = 종목명, 숫자 열 두 개 = 수량, 평균단가
+    const body = rows.filter(r => r.some(x => String(x).trim())); if (!body.length) return { items: [], cols: {}, header: null };
+    const n = Math.max(...body.map(r => r.length)); let nameC = -1; const numC = [];
+    for (let j = 0; j < n; j++) { const vals = body.slice(0, 12).map(r => r[j]).filter(x => x != null && String(x).trim() !== ''); if (!vals.length) continue; const numeric = vals.filter(x => !isNaN(numOf(x)) && /\d/.test(String(x)) && !/[가-힣A-Za-z]{2,}/.test(String(x))).length / vals.length > 0.8; if (numeric) numC.push(j); else if (nameC < 0) nameC = j; }
+    if (nameC < 0 || numC.length < 1) return { items: [], cols: {}, header: null };
+    cols = { name: nameC, qty: numC[0] }; if (numC[1] != null) cols.price = numC[1]; start = 0;
+  }
+  const g = (r, k) => (k in cols && cols[k] != null && cols[k] >= 0) ? r[cols[k]] : '';
+  const items = [];
+  for (let i = start; i < rows.length; i++) {
+    const r = rows[i]; if (!r || !r.some(x => String(x ?? '').trim())) continue;
+    let name = String(g(r, 'name') ?? '').trim(), code = String(g(r, 'code') ?? '').trim();
+    if (!name && !code) continue;
+    if (SKIP_NAME.test(name) && !code) continue;
+    if (!name && /^[0-9A-Za-z.\-]+$/.test(code)) name = code;
+    const qty = numOf(g(r, 'qty')), price = numOf(g(r, 'price'));
+    let kind = 'o';
+    if ('kind' in cols) { kind = kindOf(g(r, 'kind')); if (!kind) continue; }
+    if (!(qty > 0)) continue;
+    const date = dateOf(g(r, 'date'));
+    const cur = /usd|달러|\$/i.test(String(g(r, 'cur'))) ? 'USD' : /krw|원/i.test(String(g(r, 'cur'))) ? 'KRW' : '';
+    items.push({ name, code, qty, price: price >= 0 ? price : null, date, kind, cur });
+  }
+  return { items, cols, header: hd ? rows[hd.row] : null, start };
+}
+/* ---- 파일 읽기 ---- */
+function decodeText(buf) { try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch (e) { try { return new TextDecoder('euc-kr').decode(buf); } catch (e2) { return new TextDecoder().decode(buf); } } }
+function parseDelimited(text) {
+  text = text.replace(/^\ufeff/, '');
+  const lines = text.split(/\r?\n/).slice(0, 10);
+  const cnt = d => lines.reduce((a, l) => a + (l.split(d).length - 1), 0);
+  const delim = [['\t', cnt('\t')], [',', cnt(',')], [';', cnt(';')]].sort((a, b) => b[1] - a[1])[0];
+  const D = delim[1] > 0 ? delim[0] : '\t', rows = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === D) { row.push(cur); cur = ''; }
+    else if (ch === '\n') { row.push(cur.replace(/\r$/, '')); rows.push(row); row = []; cur = ''; }
+    else cur += ch;
+  }
+  if (cur || row.length) { row.push(cur.replace(/\r$/, '')); rows.push(row); }
+  return rows.map(r => r.map(x => x.trim()));
+}
+function parseHtmlTable(text) {
+  const doc = new DOMParser().parseFromString(text, 'text/html'), t = doc.querySelector('table'); if (!t) return [];
+  return [...t.querySelectorAll('tr')].map(tr => [...tr.children].map(td => td.textContent.replace(/\s+/g, ' ').trim()));
+}
+async function readZip(buf) {
+  const dv = new DataView(buf), u8 = new Uint8Array(buf), dec = new TextDecoder();
+  let e = u8.length - 22; while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('엑셀 파일을 읽지 못했어요');
+  const cnt = dv.getUint16(e + 10, true); let p = dv.getUint32(e + 16, true); const files = {};
+  for (let i = 0; i < cnt; i++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), lho = dv.getUint32(p + 42, true);
+    files[dec.decode(u8.subarray(p + 46, p + 46 + nl))] = { method, csize, lho }; p += 46 + nl + xl + cl;
+  }
+  return {
+    names: Object.keys(files),
+    async text(name) {
+      const f = files[name]; if (!f) return null;
+      const ln = dv.getUint16(f.lho + 26, true), lx = dv.getUint16(f.lho + 28, true), st = f.lho + 30 + ln + lx, data = u8.slice(st, st + f.csize);
+      if (f.method === 0) return dec.decode(data);
+      const out = await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+      return dec.decode(out);
+    }
+  };
+}
+const colIdx = ref => { const m = /^([A-Z]+)/.exec(ref); let n = 0; for (const ch of m[1]) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
+async function xlsxSheets(buf) {
+  if (typeof DecompressionStream === 'undefined') throw new Error('이 브라우저는 엑셀(xlsx) 읽기를 지원하지 않아요. CSV로 저장하거나 붙여넣기를 써 주세요');
+  const z = await readZip(buf), xml = s => new DOMParser().parseFromString(s, 'application/xml');
+  const ss = []; const sst = await z.text('xl/sharedStrings.xml');
+  if (sst) xml(sst).querySelectorAll('si').forEach(si => ss.push([...si.querySelectorAll('t')].map(t => t.textContent).join('')));
+  const names = z.names.filter(n => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort((a, b) => parseInt(a.match(/(\d+)\.xml/)[1]) - parseInt(b.match(/(\d+)\.xml/)[1]));
+  const sheets = [];
+  for (const n of names) {
+    const d = xml(await z.text(n)), rows = [];
+    d.querySelectorAll('sheetData > row').forEach(r => {
+      const row = []; r.querySelectorAll('c').forEach(cell => {
+        const ref = cell.getAttribute('r'), t = cell.getAttribute('t'), v = cell.querySelector('v');
+        let val = '';
+        if (t === 's' && v) val = ss[+v.textContent] ?? ''; else if (t === 'inlineStr') val = [...cell.querySelectorAll('t')].map(x => x.textContent).join(''); else if (v) val = v.textContent;
+        row[ref ? colIdx(ref) : row.length] = String(val);
+      });
+      const ri = +r.getAttribute('r') - 1; if (!isNaN(ri)) rows[ri] = Array.from(row, x => x ?? ''); else rows.push(Array.from(row, x => x ?? ''));
+    });
+    sheets.push(Array.from(rows, r => r || []));
+  }
+  return sheets;
+}
+async function fileToTable(file) {
+  const buf = await file.arrayBuffer(), u8 = new Uint8Array(buf.slice(0, 8));
+  if (u8[0] === 0x50 && u8[1] === 0x4b) { // xlsx(zip)
+    const sheets = await xlsxSheets(buf);
+    const pick = sheets.find(s => findHeader(s)) || sheets.find(s => s.length) || [];
+    return pick;
+  }
+  if (u8[0] === 0xd0 && u8[1] === 0xcf) throw new Error('예전 방식(.xls) 엑셀 파일이에요. 엑셀에서 "다른 이름으로 저장"으로 xlsx나 CSV로 바꿔 올리거나, 표를 복사해 붙여넣어 주세요');
+  const text = decodeText(buf);
+  if (/<table/i.test(text)) return parseHtmlTable(text);
+  return parseDelimited(text);
+}
+/* 사진 줄이기 */
+function shrinkImage(file, max = 1600) {
+  return new Promise((res, rej) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => { const s = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', 0.85).split(',')[1]); };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('사진을 열지 못했어요')); };
+    img.src = url;
+  });
+}
+
+/* ---- 화면 ---- */
+const IM = { items: [], table: null, src: '' };
+function openImport() {
+  const body = Sheet.open('한 번에 가져오기', `<div class="hint" style="margin:6px 0 14px">증권사 앱에서 내려받은 파일이나 화면 캡처를 올리면 종목을 자동으로 찾아서, 확인 화면을 보여드려요. 확인 후에만 반영돼요.</div>
+    <button class="opt hl" data-i="file"><span class="oi">${icoSvg('M6 3h9l4 4v14H6z M14 3v5h5 M9 13h6 M9 17h6')}</span><span><b>엑셀·CSV 파일 올리기</b><small>xlsx, csv 파일 (증권사에서 내려받은 보유종목·거래내역)</small></span></button>
+    <button class="opt hl" data-i="photo"><span class="oi">${icoSvg('M4 7h3l2-3h6l2 3h3v13H4z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z')}</span><span><b>증권앱 사진·캡처 올리기</b><small>보유종목 화면을 찍거나 캡처 (최대 6장, AI가 읽어요)</small></span></button>
+    <button class="opt" data-i="paste"><span class="oi">${icoSvg('M9 4h6v3H9z M7 5H5v16h14V5h-2 M8 12h8 M8 16h8')}</span><span><b>복사해서 붙여넣기</b><small>엑셀이나 앱의 표를 복사해서 그대로 붙여넣기</small></span></button>
+    <input type="file" id="imp_f" accept=".xlsx,.xls,.csv,.tsv,.txt,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden>
+    <input type="file" id="imp_p" accept="image/*" multiple hidden>
+    <div class="hint">사진은 AI(구글 Gemini)로 글자를 읽기 위해 서버로 보내져요. 읽은 뒤 사진은 저장하지 않아요. 계좌번호 같은 개인정보가 나오지 않게 가리고 찍어 주세요.</div>`);
+  const fi = $('#imp_f', body), pi = $('#imp_p', body);
+  body.addEventListener('click', e => { const o = e.target.closest('[data-i]'); if (!o) return;
+    if (o.dataset.i === 'file') fi.click();
+    else if (o.dataset.i === 'photo') { if (S.demo) return toast('사진 읽기는 로그인 후에 쓸 수 있어요'); if (S.offline) return toast('인터넷 연결 후 가능해요'); pi.click(); }
+    else openPaste(); });
+  fi.onchange = async () => { const f = fi.files[0]; if (!f) return; importBusy('파일을 읽는 중…');
+    try { const rows = await fileToTable(f); IM.table = rows; IM.src = f.name; await buildReview(tableToItems(rows)); } catch (e) { importFail(e.message); } };
+  pi.onchange = async () => { const fs = [...pi.files].slice(0, 6); if (!fs.length) return; importBusy('사진을 읽는 중… (10~20초 걸릴 수 있어요)');
+    try { const images = []; for (const f of fs) images.push(await shrinkImage(f)); const j = await api('ocr', { images }, { auth: true, timeout: 90000 });
+      IM.table = null; IM.src = '사진 ' + fs.length + '장';
+      await buildReview({ items: j.items.map(x => ({ name: x.name, code: x.code || '', qty: x.qty || 0, price: x.avg, date: '', kind: 'o', cur: x.cur || '', mk: x.market || '' })).filter(x => x.qty > 0), cols: {}, header: null }); } catch (e) { importFail(e.message); } };
+}
+const icoSvg = d => `<svg class="i" viewBox="0 0 24 24"><path d="${d}"/></svg>`;
+function openPaste() {
+  const body = Sheet.open('붙여넣기로 가져오기', `<div class="hint" style="margin:6px 0 10px">엑셀에서 종목명, 수량, 평균단가가 있는 칸을 드래그해서 복사(Ctrl+C)한 뒤 아래에 붙여넣어 주세요. 제목 줄이 있으면 더 정확해요.</div>
+    <textarea class="paste" id="pz" placeholder="종목명	보유수량	평균단가\n삼성전자	10	72000\n애플	3	185.5"></textarea><div class="err" id="pz_e"></div><button class="btn" id="pz_ok">종목 찾기</button>`, { back: true, onBack: openImport });
+  $('#pz_ok', body).onclick = async () => { const t = $('#pz', body).value; if (!t.trim()) return $('#pz_e', body).textContent = '붙여넣은 내용이 없어요';
+    importBusy('내용을 읽는 중…'); try { const rows = t.includes('<table') ? parseHtmlTable(t) : parseDelimited(t); IM.table = rows; IM.src = '붙여넣기'; await buildReview(tableToItems(rows)); } catch (e) { importFail(e.message); } };
+}
+function importBusy(msg) { const b = Sheet.body(); if (b) b.innerHTML = `<div class="empty"><div class="spinner"></div><div>${esc(msg)}</div></div>`; }
+function importFail(msg) { const b = Sheet.body(); if (b) b.innerHTML = `<div class="empty"><h4>가져오지 못했어요</h4><div>${esc(msg)}</div><button class="btn" id="im_retry">다른 방법으로 다시</button></div>`; const r = $('#im_retry'); if (r) r.onclick = openImport; }
+const normCode = (code, name) => { let c = String(code || '').trim().toUpperCase().replace(/^A(?=\d{6}$)/, ''); if (/^\d{1,5}$/.test(c)) c = c.padStart(6, '0'); return c; };
+async function buildReview(parsed) {
+  let items = parsed.items;
+  if (!items.length) return importFail(IM.table ? '종목 이름과 수량을 찾지 못했어요. 파일에 "종목명", "보유수량", "평균단가" 같은 제목 줄이 있는지 확인해 주세요. 사진으로 올리거나 붙여넣기를 써도 돼요.' : '사진에서 보유 종목을 찾지 못했어요. 종목명과 수량이 함께 보이는 선명한 화면으로 다시 해 보세요.');
+  items = items.slice(0, 80).map(x => ({ ...x, code: normCode(x.code), cand: [], sel: -1, on: true, policy: 'add' }));
+  importBusy('종목을 찾는 중… (' + items.length + '개)');
+  const qs = []; items.forEach(x => { if (x.code) qs.push(x.code); if (x.name) qs.push(x.name); });
+  let res = {}; try { res = (await api('searchmany', { qs })).r || {}; } catch (e) { return importFail(e.message); }
+  const nn = s => String(s || '').replace(/\s/g, '').toLowerCase();
+  for (const x of items) {
+    const list = []; [x.code, x.name].forEach(q => (res[q] || []).forEach(s => { if (!list.some(l => l.mk === s.mk && l.rc === s.rc)) list.push(s); }));
+    x.cand = list.slice(0, 8);
+    let k = list.findIndex(s => x.code && (s.tk.toUpperCase() === x.code || s.rc.toUpperCase() === x.code));
+    if (k < 0) k = list.findIndex(s => nn(s.nm) === nn(x.name));
+    if (k < 0 && x.mk) k = list.findIndex(s => s.mk === x.mk);
+    if (k < 0 && list.length) k = 0;
+    x.sel = k; if (k < 0) x.on = false;
+  }
+  IM.items = items; applyPolicies(); drawReview(parsed);
+}
+function existingKeys() { return new Set(S.lots.map(l => l.mk + ':' + l.rc)); }
+function applyPolicies() { const ex = existingKeys(); IM.items.forEach(x => { const s = x.cand[x.sel]; x.exist = !!s && ex.has(s.mk + ':' + s.rc); if (x.exist && x.kind === 'o' && x.policy === 'add') x.policy = 'skip'; if (!x.exist) x.policy = 'add';
+  x.dup = !!s && x.kind !== 'o' && S.lots.some(l => l.mk === s.mk && l.rc === s.rc && l.t === x.kind && l.d === (x.date || '') && Math.abs(l.q - x.qty) < 1e-9 && Math.abs(l.p - (x.price ?? -1)) < 1e-9); if (x.dup) x.on = false; }); }
+function drawReview(parsed) {
+  const body = Sheet.body(); if (!body) return;
+  const hasKind = IM.items.some(x => x.kind !== 'o'), n = IM.items.filter(x => x.on).length;
+  const cur = x => { const s = x.cand[x.sel]; return s && s.mk === 'US' ? '달러' : '원'; };
+  const colNames = parsed && parsed.header ? parsed.header : null;
+  const mapUi = IM.table && colNames ? `<details class="adv"><summary>열이 잘못 읽혔나요?</summary><div class="g" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">${[['name', '종목명'], ['code', '종목코드'], ['qty', '수량'], ['price', '평균단가/단가'], ['date', '날짜'], ['kind', '매수/매도 구분']].map(([k, l]) => `<div><label style="font-size:12px;color:var(--mute)">${l}</label><select class="mini" data-col="${k}" style="width:100%;height:42px;border-radius:12px;border:0;background:var(--fill);padding:0 10px"><option value="-1">(없음)</option>${colNames.map((h, j) => `<option value="${j}" ${parsed.cols[k] === j ? 'selected' : ''}>${esc(String(h).slice(0, 14) || '열' + (j + 1))}</option>`).join('')}</select></div>`).join('')}</div></details>` : '';
+  body.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin:4px 0 8px"><div><b>${IM.items.length}개 항목을 읽었어요</b><div class="hint" style="margin:0">${esc(IM.src)} · ${hasKind ? '사고판 내역으로 가져와요' : '지금 보유 중인 종목으로 가져와요'}</div></div><label class="chk" style="margin:0"><input type="checkbox" id="im_all" ${n === IM.items.length ? 'checked' : ''}>전체</label></div>
+    <div class="hint" style="margin:0 0 10px">종목 이름이 맞는지, 수량과 단가가 맞는지 확인하고 틀린 곳은 고쳐 주세요.</div>${mapUi}
+    <div id="im_list">${IM.items.map((x, i) => {
+      const s = x.cand[x.sel], usd = s && s.mk === 'US';
+      const warn = [];
+      if (!s) warn.push('<span class="tagx bad">종목을 못 찾았어요</span>'); else {
+        warn.push(x.exist ? '<span class="tagx warn">이미 등록된 종목</span>' : '<span class="tagx ok">새 종목</span>');
+        if (usd && x.price > 5000 && x.cur !== 'USD') warn.push('<span class="tagx warn">단가가 원화 같아요 (달러로 입력)</span>');
+        if (x.dup) warn.push('<span class="tagx bad">이미 있는 거래</span>');
+        if (x.price == null && x.kind !== 'o') warn.push('<span class="tagx bad">단가를 입력해 주세요</span>');
+      }
+      return `<div class="imrow ${x.on ? '' : 'off'}" data-i="${i}"><div class="h"><input type="checkbox" data-f="on" ${x.on ? 'checked' : ''} ${s ? '' : 'disabled'} aria-label="가져오기"><div style="flex:1;min-width:0"><div class="orig">읽은 이름: ${esc(x.name)}${x.code ? ' · ' + esc(x.code) : ''}</div>
+        ${x.cand.length ? `<select data-f="sel">${x.cand.map((c, k) => `<option value="${k}" ${k === x.sel ? 'selected' : ''}>${esc(c.nm)} · ${c.mk === 'KR' ? '한국' : '미국'} ${esc(c.ex)} ${esc(c.tk)}</option>`).join('')}</select>` : `<input class="mini" data-f="research" placeholder="종목 이름으로 다시 찾기 (Enter)" value="${esc(x.name)}">`}</div></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 6px">${warn.join('')}${x.kind !== 'o' ? `<span class="tagx">${x.kind === 'b' ? '매수' : '매도'}</span>` : ''}</div>
+        <div class="g"><div><label>수량 (주)</label><input class="mini" data-f="qty" inputmode="decimal" value="${x.qty}"></div><div><label>${x.kind === 'o' ? '평균단가' : '단가'} (${s ? cur(x) : '원'})</label><input class="mini" data-f="price" inputmode="decimal" value="${x.price ?? ''}" placeholder="필수"></div>
+        <div><label>${x.kind === 'o' ? '처음 산 날 (선택)' : '거래한 날'}</label><input class="mini" type="date" data-f="date" max="${kstDate()}" value="${x.date || ''}"></div>
+        ${x.exist && x.kind === 'o' ? `<div><label>이미 등록된 종목은</label><select data-f="policy"><option value="skip" ${x.policy === 'skip' ? 'selected' : ''}>건너뛰기</option><option value="replace" ${x.policy === 'replace' ? 'selected' : ''}>이 내용으로 바꾸기</option><option value="add" ${x.policy === 'add' ? 'selected' : ''}>수량 더하기</option></select></div>` : '<div></div>'}</div></div>`; }).join('')}</div>
+    <div class="err" id="im_e"></div><div class="imfoot"><button class="btn" id="im_go" ${n ? '' : 'disabled'}>${n}개 종목 가져오기</button></div>`;
+  const rd = (el) => { const row = el.closest('.imrow'); return row ? IM.items[+row.dataset.i] : null; };
+  body.onchange = async e => {
+    const el = e.target;
+    if (el.id === 'im_all') { IM.items.forEach(x => { if (x.cand[x.sel] && !x.dup) x.on = el.checked; }); return drawReview(parsed); }
+    if (el.dataset.col !== undefined && parsed) { const cols = { ...parsed.cols }; $('[data-col]', body).forEach(s => { cols[s.dataset.col] = +s.value; }); importBusy('다시 읽는 중…'); const hr = findHeader(IM.table); await buildReview(tableToItems(IM.table, { row: hr ? hr.row : 0, cols })); return; }
+    const x = rd(el); if (!x) return; const f = el.dataset.f;
+    if (f === 'on') x.on = el.checked;
+    else if (f === 'sel') { x.sel = +el.value; applyPolicies(); drawReview(parsed); return; }
+    else if (f === 'policy') x.policy = el.value;
+    else if (f === 'qty') x.qty = numOf(el.value);
+    else if (f === 'price') x.price = el.value === '' ? null : numOf(el.value);
+    else if (f === 'date') x.date = el.value;
+    if (f === 'date' || f === 'price' || f === 'qty') { applyPolicies(); }
+    const go = $('#im_go', body), n2 = IM.items.filter(z => z.on).length; go.disabled = !n2; go.textContent = n2 + '개 종목 가져오기'; el.closest('.imrow').classList.toggle('off', !x.on);
+  };
+  body.onkeydown = async e => { const el = e.target; if (e.key !== 'Enter' || el.dataset.f !== 'research') return; e.preventDefault(); const x = rd(el), q = el.value.trim(); if (!q) return;
+    try { const j = await api('search', { q }); x.cand = j.items; x.sel = j.items.length ? 0 : -1; x.on = x.sel >= 0; applyPolicies(); drawReview(parsed); } catch (er) { $('#im_e', body).textContent = er.message; } };
+  $('#im_go', body).onclick = () => commitImport(parsed);
+}
+function commitImport(parsed) {
+  const err = m => { const e = $('#im_e'); if (e) e.textContent = m; };
+  const today = kstDate(), take = IM.items.filter(x => x.on && x.cand[x.sel]);
+  if (!take.length) return err('가져올 종목을 선택해 주세요');
+  for (const x of take) { if (!(x.qty > 0)) return err((x.cand[x.sel].nm) + ': 수량을 확인해 주세요'); if (x.price == null || isNaN(x.price) || x.price < 0) return err(x.cand[x.sel].nm + ': 단가를 입력해 주세요'); if (x.kind !== 'o' && !x.date) x.date = today; }
+  let next = S.lots.slice(), added = 0, skipped = 0, replaced = 0;
+  const repl = new Set();
+  for (const x of take) {
+    const s = x.cand[x.sel], key = s.mk + ':' + s.rc;
+    if (x.exist && x.kind === 'o') { if (x.policy === 'skip') { skipped++; continue; } if (x.policy === 'replace' && !repl.has(key)) { next = next.filter(l => l.mk + ':' + l.rc !== key); repl.add(key); replaced++; } }
+    next.push({ id: uid(), mk: s.mk, rc: s.rc, y: s.y || '', nm: s.nm, ex: s.ex || '', t: x.kind, q: x.qty, p: x.price, d: x.date || '', r: today }); added++;
+  }
+  // 판 수량이 보유 수량을 넘는지 검사
+  const g = buildLedger(next), bad = [];
+  for (const t of g.values()) if (t.lots.some(l => l.t === 's') && over(t)) bad.push(t.nm);
+  if (bad.length) return err('팔았다고 적힌 수량이 산 수량보다 많은 종목이 있어요: ' + bad.slice(0, 3).join(', ') + '. 매수 내역도 함께 가져오거나 날짜를 확인해 주세요');
+  if (!added) return err('가져올 새 내용이 없어요 (모두 건너뛰기로 선택됨)');
+  Sheet.close(); commitLots(next, added + '건을 가져왔어요' + (skipped ? ' (건너뜀 ' + skipped + ')' : '') + (replaced ? ' (바꿈 ' + replaced + ')' : ''));
+}
+
 function exportRows() {
   const head = ['종목명', '코드', '시장', '구분', '거래일', '수량', '단가', '수수료', '적용환율', '등록일'];
   const rows = S.lots.map(l => [l.nm, tkOf(l.rc), l.mk === 'KR' ? '한국' : '미국', { o: '보유(최초등록)', b: '매수', s: '매도', x: '분할·병합' }[l.t], l.d || '', l.q, l.t === 'x' ? '' : l.p, l.fee || '', l.fx || '', l.r || '']);
@@ -1107,6 +1406,7 @@ document.addEventListener('click', e => {
   switch (a) {
     case 'nav': S.page = v; render(); window.scrollTo(0, 0); break;
     case 'add': if (needOnline()) openAdd(); break;
+    case 'import': openImport(); break;
     case 'hide': setSt('hide', !S.st.hide); break;
     case 'refresh': { const b = $('#rfBtn'); if (b) b.classList.add('spin'); refreshAll(true).then(ok => { const x = $('#rfBtn'); if (x) x.classList.remove('spin'); toast(ok ? '최신 정보로 업데이트했어요' : '일부 정보를 가져오지 못했어요'); }); break; }
     case 'mode': S.mode = v; render(); break;
