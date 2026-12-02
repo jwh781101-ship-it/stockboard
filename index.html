@@ -1252,29 +1252,76 @@ function openPaste() {
 }
 function importBusy(msg) { const b = Sheet.body(); if (b) b.innerHTML = `<div class="empty"><div class="spinner"></div><div>${esc(msg)}</div></div>`; }
 function importFail(msg) { const b = Sheet.body(); if (b) b.innerHTML = `<div class="empty"><h4>가져오지 못했어요</h4><div>${esc(msg)}</div><button class="btn" id="im_retry">다른 방법으로 다시</button></div>`; const r = $('#im_retry'); if (r) r.onclick = openImport; }
-const normCode = (code, name) => { let c = String(code || '').trim().toUpperCase().replace(/^A(?=\d{6}$)/, ''); if (/^\d{1,5}$/.test(c)) c = c.padStart(6, '0'); return c; };
+const normCode = code => { let c = String(code || '').trim().toUpperCase().replace(/^[A-Z]+:/, '').replace(/\.(O|K|N|US)$/, '').replace(/^A(?=\d{6}$)/, ''); if (/^\d{1,5}$/.test(c)) c = c.padStart(6, '0'); return c; };
+const nn = s => String(s || '').replace(/\s/g, '').toLowerCase();
+function nameVariants(name) {
+  const n = String(name || '').trim(); if (!n) return [];
+  const v = new Set([n]), noParen = n.replace(/\(.*?\)|\[.*?\]/g, '').trim();
+  if (noParen) v.add(noParen);
+  [...n.matchAll(/[(\[]([^)\]]+)[)\]]/g)].forEach(m => v.add(m[1].trim()));
+  (n.match(/\b[A-Z][A-Z0-9]{1,4}\b/g) || []).forEach(t => v.add(t));
+  const w = noParen.split(/\s+/); if (w.length > 2) v.add(w.slice(0, 2).join(' ')); if (w.length > 1) v.add(w[0]);
+  return [...v].filter(s => s.length >= 2 && s.length <= 30).slice(0, 5);
+}
+async function searchBatch(qs) {
+  qs = [...new Set(qs)]; const chunks = []; for (let i = 0; i < qs.length; i += 50) chunks.push(qs.slice(i, i + 50));
+  const rs = await Promise.all(chunks.map(ch => api('searchmany', { qs: ch })));
+  return Object.assign({}, ...rs.map(r => r.r || {}));
+}
+const sameStock = (s, code) => code && (s.tk.toUpperCase() === code || s.rc.toUpperCase().split('.')[0] === code);
 async function buildReview(parsed) {
   let items = parsed.items;
   if (!items.length) return importFail(IM.table ? '종목 이름과 수량을 찾지 못했어요. 파일에 "종목명", "보유수량", "평균단가" 같은 제목 줄이 있는지 확인해 주세요. 사진으로 올리거나 붙여넣기를 써도 돼요.' : '사진에서 보유 종목을 찾지 못했어요. 종목명과 수량이 함께 보이는 선명한 화면으로 다시 해 보세요.');
-  items = items.slice(0, 80).map(x => ({ ...x, code: normCode(x.code), cand: [], sel: -1, on: true, policy: 'add' }));
+  items = items.slice(0, 80).map(x => ({ ...x, code: normCode(x.code), cand: [], sel: -1, on: true, policy: 'add', how: '' }));
   importBusy('종목을 찾는 중… (' + items.length + '개)');
-  const qs = []; items.forEach(x => { if (x.code) qs.push(x.code); if (x.name) qs.push(x.name); });
-  let res = {}; try { res = (await api('searchmany', { qs })).r || {}; } catch (e) { return importFail(e.message); }
-  const nn = s => String(s || '').replace(/\s/g, '').toLowerCase();
-  for (const x of items) {
-    const list = []; [x.code, x.name].forEach(q => (res[q] || []).forEach(s => { if (!list.some(l => l.mk === s.mk && l.rc === s.rc)) list.push(s); }));
-    x.cand = list.slice(0, 8);
-    let k = list.findIndex(s => x.code && (s.tk.toUpperCase() === x.code || s.rc.toUpperCase() === x.code));
-    if (k < 0) k = list.findIndex(s => nn(s.nm) === nn(x.name));
+  const qs = []; items.forEach(x => { if (x.code) qs.push(x.code); nameVariants(x.name).forEach(q => qs.push(q)); });
+  let res = {}; try { res = await searchBatch(qs); } catch (e) { return importFail(e.message); }
+  const pick = x => {
+    const list = [], add = s => { if (!list.some(l => l.mk === s.mk && l.rc === s.rc)) list.push(s); };
+    [x.code, x.name].filter(Boolean).forEach(q => (res[q] || []).forEach(add));
+    let k = list.findIndex(s => sameStock(s, x.code));
+    if (k < 0) k = list.findIndex(s => nn(s.nm) === nn(x.name) || sameStock(s, normCode(x.name)));
     if (k < 0 && x.mk) k = list.findIndex(s => s.mk === x.mk);
+    let how = '';
     if (k < 0 && list.length) k = 0;
-    x.sel = k; if (k < 0) x.on = false;
+    if (k < 0) { // 이름 변형(괄호 안 티커, 앞 단어 등)으로 다시 찾기
+      nameVariants(x.name).forEach(q => (res[q] || []).forEach(add));
+      const tk = nameVariants(x.name).map(normCode);
+      k = list.findIndex(s => tk.some(t => sameStock(s, t)));
+      if (k < 0 && list.length) k = 0;
+      if (k >= 0) how = 'loose';
+    }
+    x.cand = list.slice(0, 8); x.sel = k; x.how = how; x.on = k >= 0;
+  };
+  items.forEach(pick);
+  const miss = items.filter(x => x.sel < 0 || x.how === 'loose');
+  if (miss.length && S.sess && !S.demo && !S.offline) { // 못 찾았거나 이름이 비슷해서 고른 종목은 AI에게 티커를 추정시켜 다시 확인 (로그인했을 때만)
+    importBusy('애매한 ' + miss.length + '개 종목을 AI로 다시 확인하는 중…');
+    try {
+      const g = (await api('guess', { names: [...new Set(miss.map(x => x.name))] }, { auth: true })).g || {};
+      const tks = Object.values(g).map(normCode); const r2 = tks.length ? await searchBatch(tks) : {};
+      miss.forEach(x => { const t = g[x.name] && normCode(g[x.name]); if (!t) return; const list = r2[t] || []; const k = list.findIndex(s => sameStock(s, t)); if (k >= 0) { x.cand = list.slice(0, 8); x.sel = k; x.on = true; x.how = 'ai'; } });
+    } catch (e) { /* 실패해도 직접 찾을 수 있음 */ }
   }
-  IM.items = items; applyPolicies(); drawReview(parsed);
+  IM.items = items; applyPolicies(true); drawReview(parsed);
 }
-function existingKeys() { return new Set(S.lots.map(l => l.mk + ':' + l.rc)); }
-function applyPolicies() { const ex = existingKeys(); IM.items.forEach(x => { const s = x.cand[x.sel]; x.exist = !!s && ex.has(s.mk + ':' + s.rc); if (x.exist && x.kind === 'o' && x.policy === 'add') x.policy = 'skip'; if (!x.exist) x.policy = 'add';
-  x.dup = !!s && x.kind !== 'o' && S.lots.some(l => l.mk === s.mk && l.rc === s.rc && l.t === x.kind && l.d === (x.date || '') && Math.abs(l.q - x.qty) < 1e-9 && Math.abs(l.p - (x.price ?? -1)) < 1e-9); if (x.dup) x.on = false; }); }
+const itemKey = x => { const s = x.cand[x.sel]; return s ? s.mk + ':' + s.rc : ''; };
+/* 이미 등록된 내용과 겹치는지, 파일 안에 같은 줄이 또 있는지 확인. 같은 거래가 여러 번 있으면 등록된 개수만큼만 중복으로 보고 나머지는 새 내역으로 인식 */
+function applyPolicies(first) {
+  const used = new Set(), seen = new Set(), exKeys = new Set(S.lots.map(l => l.mk + ':' + l.rc));
+  IM.items.forEach(x => {
+    const s = x.cand[x.sel], prevDup = x.dup, prevSame = x.same; x.dup = false; x.same = false; x.exist = false;
+    if (!s) return;
+    const key = itemKey(x); x.exist = exKeys.has(key);
+    const m = S.lots.find(l => !used.has(l.id) && l.mk === s.mk && l.rc === s.rc && Math.abs(l.q - x.qty) < 1e-9 && Math.abs(l.p - (x.price ?? -1)) < 1e-9 &&
+      (x.kind === 'o' ? (l.t === 'o' || l.t === 'b') : (l.t === x.kind && l.d === (x.date || ''))));
+    if (m) { used.add(m.id); x.dup = true; }
+    if (x.kind === 'o' && !x.dup) { const sig = key + '|' + x.qty + '|' + x.price; if (seen.has(sig)) x.same = true; else seen.add(sig); }
+    if ((x.dup && !prevDup) || (x.same && !prevSame) || (first && (x.dup || x.same))) x.on = false;
+  });
+  const dupKeys = new Set(IM.items.filter(x => x.dup).map(itemKey));
+  IM.items.forEach(x => { if (x.kind === 'o' && x.exist && !x.dup && !x.polTouched) x.policy = dupKeys.has(itemKey(x)) ? 'add' : 'skip'; if (!x.exist) x.policy = 'add'; });
+}
 function drawReview(parsed) {
   const body = Sheet.body(); if (!body) return;
   const hasKind = IM.items.some(x => x.kind !== 'o'), n = IM.items.filter(x => x.on).length;
@@ -1288,8 +1335,11 @@ function drawReview(parsed) {
       const warn = [];
       if (!s) warn.push('<span class="tagx bad">종목을 못 찾았어요</span>'); else {
         warn.push(x.exist ? '<span class="tagx warn">이미 등록된 종목</span>' : '<span class="tagx ok">새 종목</span>');
+        if (x.how === 'loose') warn.push('<span class="tagx warn">비슷한 이름으로 찾았어요 · 확인해 주세요</span>');
+        if (x.how === 'ai') warn.push('<span class="tagx warn">AI가 추정했어요 · 확인해 주세요</span>');
+        if (x.same) warn.push('<span class="tagx bad">파일 안에 같은 줄이 또 있어서 제외했어요 (체크하면 포함)</span>');
         if (usd && x.price > 5000 && x.cur !== 'USD') warn.push('<span class="tagx warn">단가가 원화 같아요 (달러로 입력)</span>');
-        if (x.dup) warn.push('<span class="tagx bad">이미 있는 거래</span>');
+        if (x.dup) warn.push('<span class="tagx bad">이미 등록된 같은 내용이에요 (체크하면 한 번 더 추가)</span>');
         if (x.price == null && x.kind !== 'o') warn.push('<span class="tagx bad">단가를 입력해 주세요</span>');
       }
       return `<div class="imrow ${x.on ? '' : 'off'}" data-i="${i}"><div class="h"><input type="checkbox" data-f="on" ${x.on ? 'checked' : ''} ${s ? '' : 'disabled'} aria-label="가져오기"><div style="flex:1;min-width:0"><div class="orig">읽은 이름: ${esc(x.name)}${x.code ? ' · ' + esc(x.code) : ''}</div>
@@ -1302,12 +1352,12 @@ function drawReview(parsed) {
   const rd = (el) => { const row = el.closest('.imrow'); return row ? IM.items[+row.dataset.i] : null; };
   body.onchange = async e => {
     const el = e.target;
-    if (el.id === 'im_all') { IM.items.forEach(x => { if (x.cand[x.sel] && !x.dup) x.on = el.checked; }); return drawReview(parsed); }
+    if (el.id === 'im_all') { IM.items.forEach(x => { if (x.cand[x.sel] && !x.dup && !x.same) x.on = el.checked; }); return drawReview(parsed); }
     if (el.dataset.col !== undefined && parsed) { const cols = { ...parsed.cols }; $('[data-col]', body).forEach(s => { cols[s.dataset.col] = +s.value; }); importBusy('다시 읽는 중…'); const hr = findHeader(IM.table); await buildReview(tableToItems(IM.table, { row: hr ? hr.row : 0, cols })); return; }
     const x = rd(el); if (!x) return; const f = el.dataset.f;
     if (f === 'on') x.on = el.checked;
     else if (f === 'sel') { x.sel = +el.value; applyPolicies(); drawReview(parsed); return; }
-    else if (f === 'policy') x.policy = el.value;
+    else if (f === 'policy') { x.policy = el.value; x.polTouched = true; }
     else if (f === 'qty') x.qty = numOf(el.value);
     else if (f === 'price') x.price = el.value === '' ? null : numOf(el.value);
     else if (f === 'date') x.date = el.value;
