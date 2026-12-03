@@ -123,6 +123,8 @@ main{padding:0 16px calc(150px + env(safe-area-inset-bottom));max-width:720px;ma
 .r-sub{font-size:12.5px;color:var(--mute)}.r-main .r-sub{white-space:normal;word-break:keep-all}
 .r-right{text-align:right;flex:none;max-width:48%}
 .r-val{font-weight:700;font-size:15.5px}
+.row-x{flex:none;width:26px;height:26px;margin-left:-4px;border:0;border-radius:50%;background:var(--fill);color:var(--mute);font-size:12px;line-height:1;cursor:pointer;display:grid;place-items:center;padding:0}
+.row-x:hover,.row-x:active{background:var(--line);color:var(--ink)}
 .r-pl{font-size:12.5px;font-weight:600;white-space:nowrap}
 .spark{width:54px;height:26px;flex:none}
 @media(max-width:480px){.spark{display:none}.r-name .q{display:none}}
@@ -835,7 +837,7 @@ function holdRow(r, pv) {
     <div class="r-main"><div class="r-name">${esc(r.nm)}<span class="q">${hid(fmtQ(r.qty))}</span></div>
     <div class="r-sub num">${r.hasQ ? fmtP(r.price, r.cur) + ' ' : ''}${chg != null ? `<span class="${clsOf(chg, .004)}">${S.st.hide ? '' : arrow(clsOf(chg, .004))}${fmtPct(Math.abs(chg), false)}</span>` : ''}</div></div>
     ${sparkOf(r)}
-    <div class="r-right"><div class="r-val num">${cur ? fmtU(r.valL) : fmtK(r.valK)}</div><div class="r-pl num ${c}">${S.st.hide ? '' : arrow(c) + ' '}${cur ? fmtU(un, { sign: true }) : fmtK(un, { sign: true })} ${fmtPct(pct)}</div></div></div>`;
+    <div class="r-right"><div class="r-val num">${cur ? fmtU(r.valL) : fmtK(r.valK)}</div><div class="r-pl num ${c}">${S.st.hide ? '' : arrow(c) + ' '}${cur ? fmtU(un, { sign: true }) : fmtK(un, { sign: true })} ${fmtPct(pct)}</div></div><button class="row-x" data-act="rmstock" data-key="${esc(r.key)}" data-nm="${esc(r.nm)}" aria-label="${esc(r.nm)} 삭제" title="삭제">✕</button></div>`;
 }
 
 /* ----- 비중 카드 ----- */
@@ -1086,6 +1088,14 @@ function deleteLot(id) {
   const prev = S.lots, lot = prev.find(l => l.id === id);
   S.lots = prev.filter(l => l.id !== id); S.calc = computePortfolio(); render(); if (!S.demo) queueSave();
   toast('삭제했어요', { label: '되돌리기', fn: () => { S.lots = prev; S.calc = computePortfolio(); render(); if (!S.demo) queueSave(); refreshAll(true); } });
+  refreshAll(true).catch(() => { });
+}
+
+function deleteStock(key, nm) {
+  if (!confirm((nm || '이 종목') + ' 종목을 목록에서 삭제할까요?\n이 종목의 모든 거래내역이 함께 지워져요.')) return;
+  const prev = S.lots;
+  S.lots = prev.filter(l => (l.mk + ':' + l.rc) !== key); S.calc = computePortfolio(); render(); if (!S.demo) queueSave();
+  toast((nm || '종목') + ' 삭제했어요', { label: '되돌리기', fn: () => { S.lots = prev; S.calc = computePortfolio(); render(); if (!S.demo) queueSave(); refreshAll(true); } });
   refreshAll(true).catch(() => { });
 }
 
@@ -1607,6 +1617,7 @@ document.addEventListener('click', e => {
     case 'sort': S.sort = v; render(); break;
     case 'newsf': S.newsF = v; render(); break;
     case 'detail': openDetail(el.dataset.key); break;
+    case 'rmstock': e.stopPropagation(); deleteStock(el.dataset.key, el.dataset.nm); break;
     case 'set': setSt(el.dataset.k, v); break;
     case 'tog': setSt(v, !S.st[v]); break;
     case 'logout': if (confirm('로그아웃할까요?\n이 기기에 저장된 내 투자정보도 함께 지워져요.')) doLogout(false); break;
