@@ -1395,7 +1395,7 @@ async function buildReview(parsed) {
       miss.forEach(x => { const t = g[x.name] && normCode(g[x.name]); if (!t) return; const list = r2[t] || []; const k = list.findIndex(s => sameStock(s, t)); if (k >= 0) { x.cand = list.slice(0, 8); x.sel = k; x.on = true; x.how = 'ai'; } });
     } catch (e) { /* 실패해도 직접 찾을 수 있음 */ }
   }
-  IM.items = items; applyPolicies(true); drawReview(parsed);
+  IM.items = items; IM.replaceAll = items.some(x => x.kind !== 'o') && S.lots.length > 0; applyPolicies(true); drawReview(parsed);
 }
 const itemKey = x => { const s = x.cand[x.sel]; return s ? s.mk + ':' + s.rc : ''; };
 /* 이미 등록된 내용과 겹치는지, 파일 안에 같은 줄이 또 있는지 확인. 같은 거래가 여러 번 있으면 등록된 개수만큼만 중복으로 보고 나머지는 새 내역으로 인식 */
@@ -1407,7 +1407,7 @@ function applyPolicies(first) {
     const key = itemKey(x); x.exist = exKeys.has(key);
     const m = S.lots.find(l => !used.has(l.id) && l.mk === s.mk && l.rc === s.rc && Math.abs(l.q - x.qty) < 1e-9 && Math.abs(l.p - (x.price ?? -1)) < 1e-9 &&
       (x.kind === 'o' ? (l.t === 'o' || l.t === 'b') : (l.t === x.kind && l.d === (x.date || ''))));
-    if (m) { used.add(m.id); x.dup = true; }
+    if (m && !(IM.replaceAll && x.kind !== 'o')) { used.add(m.id); x.dup = true; }
     if (x.kind === 'o' && !x.dup) { const sig = key + '|' + x.qty + '|' + x.price; if (seen.has(sig)) x.same = true; else seen.add(sig); }
     if ((x.dup && !prevDup) || (x.same && !prevSame) || (first && (x.dup || x.same))) x.on = false;
   });
@@ -1421,7 +1421,7 @@ function drawReview(parsed) {
   const colNames = parsed && parsed.header ? parsed.header : null;
   const mapUi = IM.table && colNames ? `<details class="adv"><summary>열이 잘못 읽혔나요?</summary><div class="g" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">${[['name', '종목명'], ['code', '종목코드'], ['qty', '수량'], ['price', '평균단가/단가'], ['date', '날짜'], ['kind', '매수/매도 구분']].map(([k, l]) => `<div><label style="font-size:12px;color:var(--mute)">${l}</label><select class="mini" data-col="${k}" style="width:100%;height:42px;border-radius:12px;border:0;background:var(--fill);padding:0 10px"><option value="-1">(없음)</option>${colNames.map((h, j) => `<option value="${j}" ${parsed.cols[k] === j ? 'selected' : ''}>${esc(String(h).slice(0, 14) || '열' + (j + 1))}</option>`).join('')}</select></div>`).join('')}</div></details>` : '';
   body.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin:4px 0 8px"><div><b>${IM.items.length}개 항목을 읽었어요</b><div class="hint" style="margin:0">${esc(IM.src)} · ${hasKind ? '사고판 내역으로 가져와요' : '지금 보유 중인 종목으로 가져와요'}</div></div><label class="chk" style="margin:0"><input type="checkbox" id="im_all" ${n === IM.items.length ? 'checked' : ''}>전체</label></div>
-    <div class="hint" style="margin:0 0 10px">종목 이름이 맞는지, 수량과 단가가 맞는지 확인하고 틀린 곳은 고쳐 주세요.</div>${mapUi}
+    <div class="hint" style="margin:0 0 10px">종목 이름이 맞는지, 수량과 단가가 맞는지 확인하고 틀린 곳은 고쳐 주세요.</div>${hasKind && S.lots.length ? `<label class="chk" style="margin:0 0 12px;align-items:flex-start"><input type="checkbox" id="im_rep" ${IM.replaceAll ? 'checked' : ''}><span>이미 등록된 종목은 이 파일 내용으로 통째로 바꾸기<br><span class="hint" style="margin:0">예전에 넣은 거래내역과 겹쳐서 두 번 잡히는 걸 막아요. 파일에 없는 종목은 그대로 둬요.</span></span></label>` : ''}${mapUi}
     <div id="im_list">${IM.items.map((x, i) => {
       const s = x.cand[x.sel], usd = s && s.mk === 'US';
       const warn = [];
@@ -1444,6 +1444,7 @@ function drawReview(parsed) {
   const rd = (el) => { const row = el.closest('.imrow'); return row ? IM.items[+row.dataset.i] : null; };
   body.onchange = async e => {
     const el = e.target;
+    if (el.id === 'im_rep') { IM.replaceAll = el.checked; applyPolicies(); IM.items.forEach(x => { if (x.kind !== 'o') x.on = !!x.cand[x.sel] && !x.dup; }); return drawReview(parsed); }
     if (el.id === 'im_all') { IM.items.forEach(x => { if (x.cand[x.sel] && !x.dup && !x.same) x.on = el.checked; }); return drawReview(parsed); }
     if (el.dataset.col !== undefined && parsed) { const cols = { ...parsed.cols }; $('[data-col]', body).forEach(s => { cols[s.dataset.col] = +s.value; }); importBusy('다시 읽는 중…'); const hr = findHeader(IM.table); await buildReview(tableToItems(IM.table, { row: hr ? hr.row : 0, cols })); return; }
     const x = rd(el); if (!x) return; const f = el.dataset.f;
@@ -1469,6 +1470,7 @@ function commitImport(parsed) {
   const repl = new Set();
   for (const x of take) {
     const s = x.cand[x.sel], key = s.mk + ':' + s.rc;
+    if (IM.replaceAll && x.kind !== 'o' && x.exist && !repl.has(key)) { next = next.filter(l => l.mk + ':' + l.rc !== key); repl.add(key); replaced++; }
     if (x.exist && x.kind === 'o') { if (x.policy === 'skip') { skipped++; continue; } if (x.policy === 'replace' && !repl.has(key)) { next = next.filter(l => l.mk + ':' + l.rc !== key); repl.add(key); replaced++; } }
     next.push({ id: uid(), mk: s.mk, rc: s.rc, y: s.y || '', nm: s.nm, ex: s.ex || '', ty: classify(s), t: x.kind, q: x.qty, p: x.price, d: x.date || '', r: today }); added++;
   }
@@ -1477,7 +1479,8 @@ function commitImport(parsed) {
   for (const t of g.values()) if (t.lots.some(l => l.t === 's') && over(t)) bad.push(t.nm);
   if (bad.length) return err('팔았다고 적힌 수량이 산 수량보다 많은 종목이 있어요: ' + bad.slice(0, 3).join(', ') + '. 매수 내역도 함께 가져오거나 날짜를 확인해 주세요');
   if (!added) return err('가져올 새 내용이 없어요 (모두 건너뛰기로 선택됨)');
-  Sheet.close(); commitLots(next, added + '건을 가져왔어요' + (skipped ? ' (건너뜀 ' + skipped + ')' : '') + (replaced ? ' (바꿈 ' + replaced + ')' : ''));
+  const before = S.lots; Sheet.close(); commitLots(next, null);
+  toast(added + '건을 가져왔어요' + (skipped ? ' (건너뜀 ' + skipped + ')' : '') + (replaced ? ' (바꾼 종목 ' + replaced + ')' : ''), { label: '되돌리기', fn: () => { S.lots = before; S.calc = computePortfolio(); render(); if (!S.demo) queueSave(); refreshAll(true).catch(() => { }); } });
 }
 
 function exportRows() {
