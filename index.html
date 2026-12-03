@@ -1160,7 +1160,7 @@ const HDR = {
   qty: ['보유수량', '잔고수량', '보유량', '수량', '체결수량', '매수수량', '잔고', '보유', 'quantity', 'qty', 'shares'],
   price: ['평균단가', '매입단가', '평균매입가', '매수평균가', '평단가', '평단', '평균매수가', '매입가', '평균가', '체결단가', '체결가', '단가', 'avgprice', 'averagecost', 'cost', 'price'],
   date: ['거래일', '체결일', '매수일', '일자', '날짜', '거래일자', '주문일', '체결일자', 'date', 'tradedate'],
-  kind: ['거래구분', '매매구분', '구분', '매매', '유형', '종류', 'type', 'side'],
+  kind: ['매수/매도', '매수매도', '거래구분', '매매구분', '구분', '매매', '유형', '종류', 'type', 'side'],
   cur: ['통화', '통화구분', 'currency']
 };
 const BAD_H = { qty: ['가능', '미체결', '주문', '금액'], price: ['현재', '평가', '손익', '수익', '금액', '합계'], name: ['코드'], date: ['만기', '결제'] };
@@ -1190,6 +1190,9 @@ function dateOf(v) {
   return /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(d) && d <= kstDate() ? d : '';
 }
 function kindOf(v) { const s = normH(v); if (/매수|구매|buy|입고|신규매수/.test(s)) return 'b'; if (/매도|sell|출고/.test(s)) return 's'; return null; }
+/* 이름만으로 헷갈리는 레버리지·인버스 ETF는 티커를 직접 지정 */
+const NAME_ALIAS = [[/레버리지\s*셰어즈.*(테슬라|tsla)|leverage\s*shares.*tsla/i, 'TSLG'], [/디렉시온.*테슬라|direxion.*tsla/i, 'TSLL'], [/디렉시온.*반도체|direxion.*semiconductor/i, 'SOXL'], [/프로셰어즈.*QQQ.*2X|proshares.*qqq.*2x/i, 'QLD'], [/데스티니\s*테크\s*100|destiny\s*tech\s*100/i, 'DXYZ']];
+const aliasCode = name => (NAME_ALIAS.find(a => a[0].test(String(name || ''))) || [])[1] || '';
 const SKIP_NAME = /합계|총계|소계|총자산|예수금|현금|원화|외화|total|^계$/i;
 /* 표(2차원 배열) → 가져올 항목 */
 function tableToItems(rows, forced) {
@@ -1361,7 +1364,7 @@ const sameStock = (s, code) => code && (s.tk.toUpperCase() === code || s.rc.toUp
 async function buildReview(parsed) {
   let items = parsed.items;
   if (!items.length) return importFail(IM.table ? '종목 이름과 수량을 찾지 못했어요. 파일에 "종목명", "보유수량", "평균단가" 같은 제목 줄이 있는지 확인해 주세요. 사진으로 올리거나 붙여넣기를 써도 돼요.' : '사진에서 보유 종목을 찾지 못했어요. 종목명과 수량이 함께 보이는 선명한 화면으로 다시 해 보세요.');
-  items = items.slice(0, 80).map(x => ({ ...x, code: normCode(x.code), cand: [], sel: -1, on: true, policy: 'add', how: '' }));
+  items = items.slice(0, 600).map(x => ({ ...x, code: normCode(x.code || aliasCode(x.name)), cand: [], sel: -1, on: true, policy: 'add', how: '' }));
   importBusy('종목을 찾는 중… (' + items.length + '개)');
   const qs = []; items.forEach(x => { if (x.code) qs.push(x.code); nameVariants(x.name).forEach(q => qs.push(q)); });
   let res = {}; try { res = await searchBatch(qs); } catch (e) { return importFail(e.message); }
