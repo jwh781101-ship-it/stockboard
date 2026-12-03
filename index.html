@@ -408,7 +408,7 @@ async function deriveKey(name, pw) {
 }
 
 /* =====================================================================
-   손익 계산 엔진 (거래 내역 → 이동평균법)
+   손익 계산 엔진 (거래 내역 → 미국: 선입선출 / 한국: 이동평균)
    t: o 이미 가지고 있어요(최초 등록) / b 샀어요 / s 팔았어요 / x 주식 분할·병합(q=배수)
    ===================================================================== */
 const RANK = { o: 0, x: 1, b: 2, s: 3 };
@@ -429,19 +429,25 @@ function buildLedger(lots) {
     t.lots.sort((a, b) => a._d < b._d ? -1 : a._d > b._d ? 1 : (RANK[a.t] - RANK[b.t]) || a._i - b._i);
     t.ty = (t.lots.find(l => l.ty) || {}).ty || classify(t);
     let qty = 0, cL = 0, cK = 0, rL = 0, rK = 0, buyK = 0, maxR = '';
+    const fifo = t.mk === 'US', fq = []; // 미국 주식은 증권사처럼 선입선출로 원가 계산
     t.cp = [];
     for (const l of t.lots) {
       const fx = t.mk === 'US' ? (l.fx || fxAt(toInt(l._d))) : 1;
       l._fx = fx;
-      if (l.t === 'x') qty *= l.q;
+      if (l.t === 'x') { qty *= l.q; if (fifo) fq.forEach(f => { f.q *= l.q; }); }
       else if (l.t === 's') {
         const q = Math.min(l.q, qty);
-        if (q > 0) {
+        if (q > 0 && fifo) {
+          const pL = q * l.p - (l.fee || 0); let r = q, sL = 0, sK = 0;
+          while (r > 1e-9 && fq.length) { const f = fq[0], u = Math.min(f.q, r), fr = u / f.q; sL += f.cL * fr; sK += f.cK * fr; f.cL -= f.cL * fr; f.cK -= f.cK * fr; f.q -= u; r -= u; if (f.q < 1e-9) fq.shift(); }
+          rL += pL - sL; rK += pL * fx - sK; cL -= sL; cK -= sK; qty -= q;
+          if (qty < 1e-9) { qty = 0; cL = 0; cK = 0; fq.length = 0; }
+        } else if (q > 0) {
           const aL = cL / qty, aK = cK / qty, pL = q * l.p - (l.fee || 0);
           rL += pL - aL * q; rK += pL * fx - aK * q; cL -= aL * q; cK -= aK * q; qty -= q;
           if (qty < 1e-9) { qty = 0; cL = 0; cK = 0; }
         }
-      } else { const amt = l.q * l.p + (l.fee || 0); qty += l.q; cL += amt; cK += amt * fx; buyK += amt * fx; }
+      } else { const amt = l.q * l.p + (l.fee || 0); qty += l.q; cL += amt; cK += amt * fx; buyK += amt * fx; if (fifo) fq.push({ q: l.q, cL: amt, cK: amt * fx }); }
       if (l.r && l.r > maxR) maxR = l.r;
       t.cp.push({ d: toInt(l._d), qty, cL, cK, rL, rK, buyK, maxR, sp: l.t === 'x' ? l.q : 1 });
     }
@@ -946,7 +952,7 @@ function viewMy() {
   <section class="card"><h3>안내</h3>
     <details class="acc"><summary>서비스 이용 안내 ${ic('chev')}</summary><p>${DISC.svc}</p></details>
     <details class="acc"><summary>시세·뉴스 안내 ${ic('chev')}</summary><p>${DISC.quote}</p></details>
-    <details class="acc"><summary>손익 계산 안내 ${ic('chev')}</summary><p>${DISC.calc}<br><br>매도 원가는 이동평균법으로 계산해요. 이 앱의 투자관리 기준이며 세법상 취득원가와는 달라요. 미국 주식은 사고 판 날의 환율로 원화 손익을 계산해요. 오늘 번 돈은 환율 변동을 빼고 주가 변동만 계산해요.</p></details>
+    <details class="acc"><summary>손익 계산 안내 ${ic('chev')}</summary><p>${DISC.calc}<br><br>매도 원가는 미국 주식은 증권사처럼 먼저 산 주식부터 파는 선입선출로, 한국 주식은 이동평균법으로 계산해요. 이 앱의 투자관리 기준이며 세법상 취득원가와는 달라요. 미국 주식은 사고 판 날의 환율로 원화 손익을 계산해요. 오늘 번 돈은 환율 변동을 빼고 주가 변동만 계산해요.</p></details>
     <details class="acc"><summary>기간 수익 안내 ${ic('chev')}</summary><p>기간 수익은 선택한 기간의 시작 시점 가격을 기준으로, 지금 가진 수량이 그 기간 동안 얼마나 올랐는지를 계산해요. 기간 중에 사고판 내역은 그 날짜와 가격으로 반영해요. 매수일을 모르고 등록한 종목은 기간 시작부터 가지고 있었다고 가정해요. 실제 매수 시점과 다르면 실제 수익과 차이가 날 수 있어요.</p></details>
     <details class="acc"><summary>과거 수익 추정 안내 ${ic('chev')}</summary><p>${DISC.est}</p></details>
     <details class="acc"><summary>누적 수익률 안내 ${ic('chev')}</summary><p>${DISC.ret}</p></details>
