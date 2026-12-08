@@ -1693,6 +1693,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && !$
 (async function boot() {
   const pref = LS.get('sb_pref'); if (pref) { S.st.color = pref.color || 'kr'; S.st.theme = pref.theme || 'auto'; applyPrefs(); }
   try { if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { }); } catch (e) { }
+  if (new URLSearchParams(location.search).get('demo') === '1') { showAuth(); await startDemo(); return; }
   const sess = LS.get('sb_sess');
   if (!sess) { showAuth(); return; }
   S.sess = sess;
